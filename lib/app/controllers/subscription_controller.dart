@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
+import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
 import '../services/revenue_cat_service.dart';
 import '../services/local_storage_service.dart';
 import '../services/user_management_service.dart';
@@ -19,6 +20,9 @@ class SubscriptionController extends GetxController {
   final Rx<SubscriptionStatus?> subscriptionStatus = Rx<SubscriptionStatus?>(
     null,
   );
+  // Store initial subscription status to preserve it throughout the app
+  final Rx<SubscriptionStatus?> _initialSubscriptionStatus =
+      Rx<SubscriptionStatus?>(null);
   final RxString errorMessage = ''.obs;
   final RxBool isTrialEligible = false.obs;
   final RxList<String> purchaseHistory = <String>[].obs;
@@ -146,6 +150,14 @@ class SubscriptionController extends GetxController {
     try {
       final result = await _revenueCatService.getCustomerInfo();
       subscriptionStatus.value = _revenueCatService.getSubscriptionStatus();
+
+      // Store initial status only if not already set
+      if (_initialSubscriptionStatus.value == null) {
+        _initialSubscriptionStatus.value = subscriptionStatus.value;
+        print(
+          'Initial subscription status stored: ${_initialSubscriptionStatus.value?.isActive}',
+        );
+      }
     } catch (e) {
       print('Failed to load customer info: $e');
       rethrow;
@@ -319,17 +331,24 @@ class SubscriptionController extends GetxController {
 
   /// Check if user has active subscription
   bool get hasActiveSubscription {
-    return subscriptionStatus.value?.isActive ?? false;
+    // Use initial subscription status if current is null, otherwise use current
+    final statusToCheck =
+        subscriptionStatus.value ?? _initialSubscriptionStatus.value;
+    return statusToCheck?.isActive ?? false;
   }
 
   /// Get subscription expiration date
   DateTime? get subscriptionExpirationDate {
-    return subscriptionStatus.value?.expirationDate;
+    final statusToCheck =
+        subscriptionStatus.value ?? _initialSubscriptionStatus.value;
+    return statusToCheck?.expirationDate;
   }
 
   /// Get current product ID
   String? get currentProductId {
-    return subscriptionStatus.value?.productId;
+    final statusToCheck =
+        subscriptionStatus.value ?? _initialSubscriptionStatus.value;
+    return statusToCheck?.productId;
   }
 
   /// Get trial eligibility status
@@ -472,6 +491,136 @@ class SubscriptionController extends GetxController {
       }
     } catch (e) {
       print('Error syncing local storage: $e');
+    }
+  }
+
+  /// Update subscription status only when explicitly needed (e.g., after successful purchase)
+  void updateSubscriptionStatus(SubscriptionStatus newStatus) {
+    subscriptionStatus.value = newStatus;
+    print('Subscription status updated to: ${newStatus.isActive}');
+  }
+
+  /// Reset to initial subscription status
+  void resetToInitialStatus() {
+    subscriptionStatus.value = _initialSubscriptionStatus.value;
+    print(
+      'Reset to initial subscription status: ${_initialSubscriptionStatus.value?.isActive}',
+    );
+  }
+
+  /// Get initial subscription status
+  SubscriptionStatus? get initialSubscriptionStatus =>
+      _initialSubscriptionStatus.value;
+
+  /// Check if current status differs from initial status
+  bool get hasStatusChanged {
+    if (_initialSubscriptionStatus.value == null ||
+        subscriptionStatus.value == null) {
+      return false;
+    }
+    return _initialSubscriptionStatus.value!.isActive !=
+        subscriptionStatus.value!.isActive;
+  }
+
+  /// Preserve initial subscription status - call this when you want to maintain the original state
+  void preserveInitialStatus() {
+    if (_initialSubscriptionStatus.value != null) {
+      subscriptionStatus.value = _initialSubscriptionStatus.value;
+      print(
+        'Preserved initial subscription status: ${_initialSubscriptionStatus.value?.isActive}',
+      );
+    }
+  }
+
+  /// Check if we should preserve the initial subscription status
+  bool get shouldPreserveInitialStatus {
+    // Preserve initial status if:
+    // 1. We have an initial status
+    // 2. Current status is null or different from initial
+    // 3. No explicit status update has been made
+    return _initialSubscriptionStatus.value != null &&
+        (subscriptionStatus.value == null || hasStatusChanged);
+  }
+
+  /// Handle page navigation - preserve initial subscription status if needed
+  void onPageNavigation() {
+    if (shouldPreserveInitialStatus) {
+      preserveInitialStatus();
+      print('Page navigation: Initial subscription status preserved');
+    }
+  }
+
+  /// Force refresh subscription status from RevenueCat while preserving initial status
+  Future<void> refreshSubscriptionStatus() async {
+    try {
+      final originalStatus = subscriptionStatus.value;
+
+      // Refresh from RevenueCat
+      await loadCustomerInfo();
+
+      // Check if the new status is different from initial
+      if (hasStatusChanged) {
+        print('Subscription status changed during refresh - updating');
+        // Status changed, keep the new status
+      } else {
+        print(
+          'Subscription status unchanged during refresh - preserving initial',
+        );
+        // No change, preserve initial status
+        preserveInitialStatus();
+      }
+    } catch (e) {
+      print('Error refreshing subscription status: $e');
+      // On error, preserve initial status
+      preserveInitialStatus();
+    }
+  }
+
+  /// Handle paywall result and update subscription status accordingly
+  Future<void> handlePaywallResult(dynamic paywallResult) async {
+    try {
+      print('Handling paywall result: $paywallResult');
+
+      // Check if this is a successful purchase
+      final isSuccessful = _isSuccessfulPurchase(paywallResult);
+
+      if (isSuccessful) {
+        // Refresh subscription data to get latest status
+        await loadCustomerInfo();
+
+        // Check if subscription is now active
+        if (hasActiveSubscription && hasStatusChanged) {
+          print(
+            'Paywall result: Successful purchase - subscription status updated',
+          );
+          // Sync with local storage
+          await syncLocalStorage();
+        } else {
+          print(
+            'Paywall result: Purchase completed but subscription not active - preserving initial status',
+          );
+          resetToInitialStatus();
+        }
+      } else {
+        print(
+          'Paywall result: Not a successful purchase - preserving initial status',
+        );
+        resetToInitialStatus();
+      }
+    } catch (e) {
+      print('Error handling paywall result: $e');
+      resetToInitialStatus();
+    }
+  }
+
+  /// Check if paywall result indicates successful purchase
+  bool _isSuccessfulPurchase(PaywallResult paywallResult) {
+    try {
+      final lowerResult = paywallResult.name;
+      return lowerResult == 'purchased';
+    } catch (e) {
+      print('Error checking purchase success: $e');
+      return false;
     }
   }
 }

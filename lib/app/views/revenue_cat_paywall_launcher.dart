@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../controllers/subscription_controller.dart';
 import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
 import '../services/payment_result_handler.dart';
+import '../services/creator_context_service.dart';
 
 /// Simple launcher for RevenueCat's "Default Plan" paywall
 class RevenueCatPaywallLauncher extends StatefulWidget {
@@ -102,43 +103,127 @@ class _RevenueCatPaywallLauncherState extends State<RevenueCatPaywallLauncher> {
                     const SizedBox(height: 32),
 
                     // Current Offering Info
-                    if (controller.offeringId.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.primaryContainer.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
+                    // if (controller.offeringId.isNotEmpty)
+                    //   Container(
+                    //     padding: const EdgeInsets.all(16),
+                    //     decoration: BoxDecoration(
+                    //       color: Theme.of(
+                    //         context,
+                    //       ).colorScheme.primaryContainer.withOpacity(0.1),
+                    //       borderRadius: BorderRadius.circular(12),
+                    //       border: Border.all(
+                    //         color: Theme.of(
+                    //           context,
+                    //         ).colorScheme.primaryContainer.withOpacity(0.3),
+                    //       ),
+                    //     ),
+                    //     child: Column(
+                    //       children: [
+                    //         Text(
+                    //           'Current Plan Available',
+                    //           style: Theme.of(context).textTheme.titleMedium
+                    //               ?.copyWith(fontWeight: FontWeight.w600),
+                    //         ),
+                    //         const SizedBox(height: 8),
+                    //         Text(
+                    //           controller.offeringId,
+                    //           style: Theme.of(context).textTheme.bodyMedium
+                    //               ?.copyWith(
+                    //                 color: Theme.of(
+                    //                   context,
+                    //                 ).colorScheme.primary,
+                    //                 fontWeight: FontWeight.w500,
+                    //               ),
+                    //         ),
+                    //       ],
+                    //     ),
+                    //   ),
+                    const SizedBox(height: 32),
+
+                    // Creator Context Display
+                    FutureBuilder<Map<String, String?>>(
+                      future: CreatorContextService.getCurrentCreatorContext(),
+                      builder: (context, snapshot) {
+                        final creatorContext = snapshot.data;
+                        final hasContext =
+                            creatorContext != null &&
+                            creatorContext['creatorId'] != null;
+
+                        if (!hasContext) return const SizedBox.shrink();
+
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 24),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
                             color: Theme.of(
                               context,
-                            ).colorScheme.primaryContainer.withOpacity(0.3),
-                          ),
-                        ),
-                        child: Column(
-                          children: [
-                            Text(
-                              'Current Plan Available',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ).colorScheme.primaryContainer.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.primaryContainer.withOpacity(0.3),
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              controller.offeringId,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.person,
                                     color: Theme.of(
                                       context,
                                     ).colorScheme.primary,
-                                    fontWeight: FontWeight.w500,
+                                    size: 20,
                                   ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                    const SizedBox(height: 32),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Subscribing to Creator',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.primary,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                creatorContext!['creatorName'] ??
+                                    'Unknown Creator',
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              if (creatorContext['category'] != null)
+                                Text(
+                                  'Category: ${creatorContext['category']}',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              if (creatorContext['subscriptionType'] != null)
+                                Text(
+                                  'Type: ${creatorContext['subscriptionType']}',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
 
                     // Launch Paywall Button
                     SizedBox(
@@ -188,22 +273,26 @@ class _RevenueCatPaywallLauncherState extends State<RevenueCatPaywallLauncher> {
                                     'Paywall closed, processing payment result...',
                                   );
 
-                                  // Process the payment result with our handler
+                                  // Handle the paywall result in the controller
+                                  await controller.handlePaywallResult(result);
+
+                                  // Process the payment result with our handler for UI feedback
                                   await PaymentResultHandler.handlePaymentResult(
                                     result,
                                     controller,
                                   );
 
-                                  // Check if subscription is now active
-                                  if (controller.hasActiveSubscription) {
+                                  // Check if subscription status actually changed (purchased)
+                                  if (controller.hasStatusChanged &&
+                                      controller.hasActiveSubscription) {
                                     print('User now has active subscription!');
                                     // Show success state and close after delay
                                     _showSuccessState();
                                   } else {
                                     print(
-                                      'User does not have active subscription',
+                                      'Subscription status unchanged or not active',
                                     );
-                                    // Show completion message
+                                    // Show completion message but preserve initial status
                                     _showCompletionMessage();
                                   }
                                 } catch (e) {
@@ -255,16 +344,35 @@ class _RevenueCatPaywallLauncherState extends State<RevenueCatPaywallLauncher> {
 
                     const SizedBox(height: 16),
 
-                    // Restore Purchases
-                    TextButton.icon(
-                      onPressed: controller.isLoading.value
-                          ? null
-                          : () => _restorePurchases(controller),
-                      icon: const Icon(Icons.restore),
-                      label: const Text('Restore Previous Purchases'),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.all(16),
-                      ),
+                    // User Management Row
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextButton.icon(
+                            onPressed: controller.isLoading.value
+                                ? null
+                                : () => _restorePurchases(controller),
+                            icon: const Icon(Icons.restore),
+                            label: const Text('Restore Purchases'),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.all(16),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: controller.isLoading.value
+                                ? null
+                                : () => _showUserManagement(),
+                            icon: const Icon(Icons.person),
+                            label: const Text('Change User'),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.all(16),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
 
                     const SizedBox(height: 16),
@@ -513,17 +621,35 @@ class _RevenueCatPaywallLauncherState extends State<RevenueCatPaywallLauncher> {
     return '"${value.toString()}"';
   }
 
+  void _showUserManagement() {
+    // Navigate to user management view
+    Get.toNamed('/user-management');
+  }
+
   void _restorePurchases(SubscriptionController controller) async {
     try {
       await controller.restorePurchases();
 
-      // Check if restore was successful
-      if (controller.hasActiveSubscription) {
+      // Check if restore was successful and status changed
+      if (controller.hasStatusChanged && controller.hasActiveSubscription) {
         widget.onSuccess?.call();
         Get.back(); // Close the launcher
+      } else {
+        // No status change, show message but preserve initial status
+        Get.snackbar(
+          'No Changes',
+          'No new purchases were found to restore.',
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: Colors.blue,
+          colorText: Colors.white,
+          duration: const Duration(seconds: 3),
+          icon: const Icon(Icons.info, color: Colors.white),
+        );
       }
     } catch (e) {
       print('Failed to restore purchases: $e');
+      // Reset to initial status on error
+      controller.resetToInitialStatus();
     }
   }
 }

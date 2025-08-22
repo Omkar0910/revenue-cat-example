@@ -78,10 +78,16 @@ class PaymentResultHandler {
         _showPurchaseError(
           'Purchase completed but subscription not activated. Please contact support.',
         );
+
+        // Reset to initial status since purchase didn't work
+        controller.resetToInitialStatus();
       }
     } catch (e) {
       print('Error processing purchase: $e');
       _showPurchaseError('Error processing purchase: $e');
+
+      // Reset to initial status on error
+      controller.resetToInitialStatus();
     } finally {
       controller.isLoading.value = false;
     }
@@ -92,6 +98,10 @@ class PaymentResultHandler {
     SubscriptionController controller,
   ) async {
     print('Purchase was cancelled by user');
+
+    // Reset to initial subscription status and stop all loaders
+    controller.resetToInitialStatus();
+    controller.isLoading.value = false;
 
     Get.snackbar(
       'Purchase Cancelled',
@@ -112,6 +122,10 @@ class PaymentResultHandler {
     SubscriptionController controller,
   ) async {
     print('Purchase error occurred: $paywallResult');
+
+    // Reset to initial subscription status and stop all loaders
+    controller.resetToInitialStatus();
+    controller.isLoading.value = false;
 
     String errorMessage = 'An error occurred during purchase.';
 
@@ -143,11 +157,15 @@ class PaymentResultHandler {
     // Try to refresh subscription status to see if it worked
     await controller.refresh();
 
-    if (controller.hasActiveSubscription) {
-      // Subscription is active, treat as success
+    if (controller.hasActiveSubscription && controller.hasStatusChanged) {
+      // Subscription is active and status changed, treat as success
       await _storeSubscriptionData(controller);
       _showSuccessMessage();
     } else {
+      // No status change or subscription not active, preserve initial status
+      controller.resetToInitialStatus();
+      controller.isLoading.value = false;
+
       // Show generic completion message
       Get.snackbar(
         'Payment Completed',

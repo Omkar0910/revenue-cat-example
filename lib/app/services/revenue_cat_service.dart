@@ -45,7 +45,14 @@ class RevenueCatService {
       }
 
       // Configure RevenueCat
-      PurchasesConfiguration configuration = PurchasesConfiguration(apiKey);
+      PurchasesConfiguration configuration = PurchasesConfiguration(apiKey)
+        ..appUserID = "f_1234567890";
+      await Purchases.configure(configuration);
+      await Purchases.logOut();
+      await Purchases.logIn("f_1234567890");
+
+      configuration = PurchasesConfiguration(apiKey)
+        ..appUserID = "f_1234567890";
       await Purchases.configure(configuration);
 
       // Check if user is already logged in
@@ -428,4 +435,34 @@ class RevenueCatService {
 
   /// Get current offering
   Offering? get currentOffering => _currentOffering;
+
+  /// Get detailed subscription status for debugging
+  Future<Map<String, dynamic>> getDetailedSubscriptionStatus() async {
+    if (!_isInitialized) {
+      return {'error': 'RevenueCat not initialized'};
+    }
+
+    try {
+      final customerInfo = await getCustomerInfo();
+      final activeEntitlements = customerInfo.entitlements.active;
+
+      return {
+        'hasActiveSubscription': activeEntitlements.isNotEmpty,
+        'activeEntitlements': activeEntitlements.map(
+          (key, value) => MapEntry(key, {
+            'isActive': value.isActive,
+            'expirationDate': value.expirationDate,
+            'productIdentifier': value.productIdentifier,
+            'willRenew': value.willRenew,
+          }),
+        ),
+        'latestExpirationDate': customerInfo.latestExpirationDate,
+        'firstSeen': customerInfo.firstSeen,
+        'originalAppUserId': customerInfo.originalAppUserId,
+        'requestDate': customerInfo.requestDate,
+      };
+    } catch (e) {
+      return {'error': 'Failed to get subscription status: $e'};
+    }
+  }
 }
